@@ -11,6 +11,28 @@ export default defineEnergyAppPackage({
             origins: ['localhost:6020']
         }
     },
+    // The devices this app works with, shown in the enyo Store, onboarding and to
+    // sales. `connectionTypes` (SDK ≥ 1.82) says how the app reaches them: when
+    // several apps support the same model, the user chooses by connection type.
+    // A vendor or model that connects differently declares its own list.
+    // `enyo release` validates the list and aborts on errors.
+    // Needs EnergyAppPackageCategory, EnergyAppPackageConnectionTypeEnum,
+    // EnergyAppModelFeatureEnum and EnergyAppModelVerificationEnum imported from the SDK.
+    //
+    // categories: [EnergyAppPackageCategory.HeatPump],
+    // connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp],
+    // compatibility: [{vendorName: 'Example', models: [
+    //     {
+    //         modelName: 'Example HP 3',
+    //         features: [EnergyAppModelFeatureEnum.HeatpumpSgReady, EnergyAppModelFeatureEnum.HeatpumpDhwBoost],
+    //         unsupportedFeatures: [EnergyAppModelFeatureEnum.HeatpumpTemperatureSetpoint], // checked: does not work
+    //         verification: EnergyAppModelVerificationEnum.Lab,
+    //     },
+    //     // This series has no Modbus interface: the app uses its local HTTP API
+    //     {modelName: 'Example HP 4', features: [EnergyAppModelFeatureEnum.HeatpumpSgReady],
+    //      connectionTypes: [EnergyAppPackageConnectionTypeEnum.Http]},
+    // ]}],
+    //
     // Optional: a static manual setup guide for pre-app onboarding. Manual setup
     // only — no scans, device pickers, device tests or dynamic blocks. `enyo release` validates it and aborts on errors;
     // `enyo onboarding-sim` lets you walk it. Image blocks reference `files` by name.

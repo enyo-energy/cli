@@ -23,6 +23,7 @@ import type {
     EnyoConsentGrantorEnum,
     EnyoConsentState,
     EnyoOnboardingV2AdditionalSetupHandler,
+    EnyoOnboardingV2ApplianceSelectHandler,
     EnyoOnboardingV2DeviceSelectHandler,
     EnyoOnboardingV2DynamicHandler,
     EnyoOnboardingV2EebusDeviceSelectHandler,
@@ -123,6 +124,8 @@ export interface MockSdkState {
     eebusDeviceSelectHandler?: EnyoOnboardingV2EebusDeviceSelectHandler;
     /** The Zigbee counterpart: turns the devices an installer paired into appliances. */
     zigbeePairingHandler?: EnyoOnboardingV2ZigbeePairingHandler;
+    /** Links the app to an existing appliance an installer picked (SDK ≥ 1.82). */
+    applianceSelectHandler?: EnyoOnboardingV2ApplianceSelectHandler;
     /** Checks a value typed into an input block declared `validated`. */
     inputValidationHandler?: EnyoOnboardingV2ValidationHandler;
     /**
@@ -393,6 +396,14 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         deregisterZigbeePairingHandler: async () => {
             record('useOnboardingV2().deregisterZigbeePairingHandler', []);
             state.zigbeePairingHandler = undefined;
+        },
+        registerApplianceSelectHandler: async (handler: EnyoOnboardingV2ApplianceSelectHandler) => {
+            record('useOnboardingV2().registerApplianceSelectHandler', [handler]);
+            state.applianceSelectHandler = handler;
+        },
+        deregisterApplianceSelectHandler: async () => {
+            record('useOnboardingV2().deregisterApplianceSelectHandler', []);
+            state.applianceSelectHandler = undefined;
         },
         registerDeviceSelectHandler: async (handler: EnyoOnboardingV2DeviceSelectHandler) => {
             record('useOnboardingV2().registerDeviceSelectHandler', [handler]);

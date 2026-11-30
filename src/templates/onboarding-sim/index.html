@@ -534,6 +534,7 @@
 </header>
 <main>
     <section id="library" class="panel">
+        <div id="connection-types"></div>
         <h2>Guides by start variant</h2>
         <div id="variants"></div>
         <h2>Manual setup guide (pre-app onboarding)</h2>
@@ -560,7 +561,7 @@
 <div id="print-root"></div>
 <script>
     // `role` is who is holding the phone — it decides which consents may be ticked.
-    const state = {app: null, view: null, ui: null, language: 'de', basket: [], role: 'installer'};
+    const state = {app: null, view: null, ui: null, language: 'de', basket: [], role: 'installer', connectionType: null};
     try {
         state.language = localStorage.getItem('enyo.sim.lang') || 'de';
     } catch {
@@ -698,9 +699,12 @@
     const guideCard = (guide, extraBadges = []) => {
         const validation = guide.validation || {ok: true, errors: [], warnings: []};
         const active = state.view && state.view.guide.index === guide.index;
+        // A guide limited to one connection type fixes the run's type; any other
+        // guide runs with the type picked above, as the user chose it on a device.
+        const offered = !guide.connectionType || !state.connectionType || guide.connectionType === state.connectionType;
         return el('div', {
             class: 'guide' + (active ? ' active' : ''),
-            onclick: () => startRun(guide.index),
+            onclick: () => startRun(guide.index, guide.connectionType ? undefined : connectionContext()),
         }, [
             el('div', {class: 'title', text: t(guide.title) || guide.name}),
             el('div', {class: 'mono muted', text: guide.name}),
@@ -708,6 +712,12 @@
                 el('span', {class: 'badge', text: guide.stepCount + (guide.stepCount === 1 ? ' step' : ' steps')}),
                 guide.requiresNetworkScan ? el('span', {class: 'badge', text: 'scan first'}) : null,
                 guide.applianceId ? el('span', {class: 'badge', text: 'appliance ' + guide.applianceId}) : null,
+                guide.connectionType
+                    ? el('span', {class: 'badge' + (offered ? '' : ' warn'),
+                        title: offered ? 'Offered only for runs with this connection type'
+                            : 'Not offered for a ' + state.connectionType + ' run — starting it switches the run to ' + guide.connectionType,
+                        text: (offered ? '' : 'not offered · ') + guide.connectionType})
+                    : null,
                 ...extraBadges,
                 validation.errors.length
                     ? el('span', {class: 'badge err', text: validation.errors.length + ' errors'})
@@ -740,7 +750,43 @@
             : el('div', {class: 'empty', text: 'The package definition declares no onboardingGuide.'}));
     };
 
+    /** The run context for the connection type picked in the library, if any. */
+    const connectionContext = () => state.connectionType ? {connectionType: state.connectionType} : undefined;
+
+    /**
+     * The connection types the package declares (SDK ≥ 1.82). On a device the
+     * user chooses one before the run starts; the app hears it as
+     * `connectionType` on every request, and guides limited to another type are
+     * not offered.
+     */
+    const renderConnectionTypes = () => {
+        const types = state.app.connectionTypes || [];
+        if (state.connectionType && !types.includes(state.connectionType)) state.connectionType = null;
+        if (!state.connectionType && types.length === 1) state.connectionType = types[0];
+        const container = document.getElementById('connection-types');
+        if (types.length === 0) {
+            container.replaceChildren();
+            return;
+        }
+        container.replaceChildren(
+            el('h2', {text: 'Connection type'}),
+            el('div', {class: 'row'}, [
+                el('select', {class: 'tool-select', onchange: event => {
+                    state.connectionType = event.target.value || null;
+                    renderLibrary();
+                }}, [
+                    el('option', {value: '', text: '— none chosen —'}),
+                    ...types.map(type => el('option', Object.assign({value: type, text: type},
+                        type === state.connectionType ? {selected: 'selected'} : {}))),
+                ]),
+            ]),
+            el('div', {class: 'muted', style: 'margin:6px 0 12px', text:
+                'Passed to the app as connectionType on every request of a run. A guide limited to one type sets it itself.'}),
+        );
+    };
+
     const renderLibrary = () => {
+        renderConnectionTypes();
         const container = document.getElementById('variants');
         container.replaceChildren();
         state.app.variants.forEach(entry => {
@@ -775,6 +821,8 @@
             el('span', {class: 'badge ' + (state.app.handlers.additionalSetup ? 'ok' : ''), text: 'setup handler'}),
             el('span', {class: 'badge ' + (state.app.handlers.deviceSelect ? 'ok' : ''), text: 'device-select handler'}),
             el('span', {class: 'badge ' + (state.app.handlers.eebusDeviceSelect ? 'ok' : ''), text: 'eebus handler'}),
+            el('span', {class: 'badge ' + (state.app.handlers.zigbeePairing ? 'ok' : ''), text: 'zigbee handler'}),
+            el('span', {class: 'badge ' + (state.app.handlers.applianceSelect ? 'ok' : ''), text: 'appliance-select handler'}),
         );
     };
 
@@ -791,7 +839,7 @@
 
     /** Decision blocks are the footer, never content — and pickers own their step. */
     const DECISION_TYPES = ['choice', 'action', 'input', 'auth', 'additional-setup', 'device-select', 'eebus-device-select',
-        'zigbee-pairing', 'subscription-offer', 'consent'];
+        'zigbee-pairing', 'appliance-select', 'subscription-offer', 'consent'];
 
     /** Fresh screen state whenever the step on screen changes, as remounting the runner would give. */
     const uiFor = view => {
@@ -1254,7 +1302,9 @@
             ? 'Es wurde kein passendes Gerät gefunden.'
             : input.picker === 'zigbee-pairing'
                 ? 'Es hat sich noch kein passendes Gerät verbunden. Versetze das Gerät in den Pairing-Modus.'
-                : 'Es wurde kein Gerät gefunden. Prüf, ob das Gerät eingeschaltet ist und im selben Netzwerk hängt.';
+                : input.picker === 'appliance-select'
+                    ? 'Auf dieser Anlage gibt es noch kein passendes Gerät.'
+                    : 'Es wurde kein Gerät gefunden. Prüf, ob das Gerät eingeschaltet ist und im selben Netzwerk hängt.';
         return el('div', {class: 'app-col gap-3', style: 'margin-top:20px'}, [
             shownHeadline ? el('h2', {class: 'app-h2', text: shownHeadline}) : null,
             description ? el('p', {style: 'margin:0;font-size:13px;line-height:1.375;color:var(--gray-500)', text: description}) : null,
@@ -1764,6 +1814,8 @@
                 view.context.networkDeviceId ? el('span', {class: 'badge', text: 'device ' + view.context.deviceIp}) : null,
                 view.context.eebusSki ? el('span', {class: 'badge', text: 'ski ' + view.context.eebusSki.slice(0, 8) + '…'}) : null,
                 view.context.applianceId ? el('span', {class: 'badge', text: 'appliance ' + view.context.applianceId}) : null,
+                view.context.pickedApplianceId ? el('span', {class: 'badge', text: 'picked ' + view.context.pickedApplianceId}) : null,
+                view.context.connectionType ? el('span', {class: 'badge', text: 'connection ' + view.context.connectionType}) : null,
             ]),
             isPackageGuide(view.guide)
                 ? note('The manual setup guide from the package definition, for pre-app onboarding. Walk each outcome to check every branch.')
@@ -1861,6 +1913,9 @@
                     const picker = (view.pickers || {})[input.blockId] || {candidates: []};
                     const filter = input.picker === 'eebus-device-select'
                         ? (input.deviceTypes ? 'deviceTypes: ' + input.deviceTypes.join(', ') : 'every peer')
+                        : input.picker === 'appliance-select'
+                            ? [input.applianceTypes ? 'applianceTypes: ' + (input.applianceTypes.join(', ') || '(empty — offers nothing)') : 'every appliance type',
+                                input.includeOwnAppliances ? 'includeOwnAppliances (the simulated app owns none)' : null].filter(Boolean).join(' · ')
                         : input.picker === 'zigbee-pairing'
                             ? [input.manufacturerNames ? 'manufacturerNames: ' + input.manufacturerNames.join(', ') : null,
                                 input.modelIds ? 'modelIds: ' + input.modelIds.join(', ') : null,
@@ -1959,7 +2014,8 @@
         const terminal = view.renderModel.terminal;
         if (view.renderModel.isTerminal && terminal && terminal.type === 'start-variant' && view.handoffGuideIndex >= 0) {
             const from = view.guide.name;
-            startRun(view.handoffGuideIndex).then(() => {
+            startRun(view.handoffGuideIndex,
+                view.context.connectionType ? {connectionType: view.context.connectionType} : undefined).then(() => {
                 state.handedOffFrom = from;
                 rerender();
             });

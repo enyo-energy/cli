@@ -46,7 +46,7 @@ export const ACTION_KINDS = [
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
-export type PickerKind = 'device-select' | 'eebus-device-select' | 'zigbee-pairing';
+export type PickerKind = 'device-select' | 'eebus-device-select' | 'zigbee-pairing' | 'appliance-select';
 
 /**
  * One checkbox of a consent block (or of an additional setup's `consentKeys`):
@@ -175,6 +175,10 @@ export type InputSpec =
           vendors?: string[];
           manufacturerNames?: string[];
           modelIds?: string[];
+          /** The appliance types an appliance-select block offers; absent = every type. */
+          applianceTypes?: string[];
+          /** Whether an appliance-select block offers the app's own appliances too. */
+          includeOwnAppliances?: boolean;
           /** How many entries may be confirmed at once — above 1 only on a Zigbee pairing. */
           maxDevices: number;
           /** How long a Zigbee pairing keeps the network open, in seconds. */
@@ -287,7 +291,9 @@ const pickerSpec = (block: Record<string, unknown> & { id: string; type: string 
               ? 'eebus-device-select'
               : block.type === 'zigbee-pairing'
                 ? 'zigbee-pairing'
-                : legacyKind;
+                : block.type === 'appliance-select'
+                  ? 'appliance-select'
+                  : legacyKind;
     if (!kind) {
         return undefined;
     }
@@ -310,6 +316,11 @@ const pickerSpec = (block: Record<string, unknown> & { id: string; type: string 
         vendors: asStringArray(block.vendors),
         manufacturerNames: asStringArray(block.manufacturerNames),
         modelIds: asStringArray(block.modelIds),
+        // Kept even when empty: an empty filter offers nothing, which is not "every type".
+        applianceTypes: kind === 'appliance-select' && Array.isArray(block.applianceTypes)
+            ? (block.applianceTypes as unknown[]).filter((entry): entry is string => typeof entry === 'string')
+            : undefined,
+        includeOwnAppliances: kind === 'appliance-select' ? block.includeOwnAppliances === true : undefined,
         maxDevices:
             kind === 'zigbee-pairing' && typeof block.maxDevices === 'number' && block.maxDevices >= 1
                 ? Math.floor(block.maxDevices)

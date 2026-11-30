@@ -18,6 +18,7 @@ import type {
 import {getTemplate} from '../constants/templates.js';
 import type {LoadedApp} from './app-loader.js';
 import {RunStore, START_VARIANTS, defaultContextFor, type RunContext} from './run-store.js';
+import {declaredConnectionTypes} from '../utils/compatibility.js';
 
 /** One line in the live log panel. */
 export interface SimLogEvent {
@@ -121,10 +122,14 @@ export const createSimulatorServer = (options: SimulatorServerOptions): Express 
                 deviceSelect: Boolean(app.mock.state.deviceSelectHandler),
                 eebusDeviceSelect: Boolean(app.mock.state.eebusDeviceSelectHandler),
                 zigbeePairing: Boolean(app.mock.state.zigbeePairingHandler),
+                applianceSelect: Boolean(app.mock.state.applianceSelectHandler),
                 inputValidation: Boolean(app.mock.state.inputValidationHandler),
             },
             // Whether a package config was found: a subscription offer has nothing to show without it.
             hasDefinition: Boolean(app.definition),
+            // Every connection type the package declares (SDK ≥ 1.82) — what a run
+            // can be started with, as the user would choose it on a device.
+            connectionTypes: app.definition ? declaredConnectionTypes(app.definition) : [],
             // Declared consents with what enyo holds for each — the inspector's toggles.
             consents: app.consents.map(consent => ({
                 ...consent,

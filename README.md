@@ -130,6 +130,27 @@ answers stop counting.
 you act as installer or customer, or tick consents directly as the customer would in
 their own app.
 
+### Compatibility (`compatibility`, `connectionTypes`)
+
+The vendors and models a package declares are what enyo shows as "works with this
+device" — in the Store, in onboarding and to sales. SDK 1.82 adds **connection types**
+(`EnergyAppPackageConnectionTypeEnum`: `cloud`, `modbus-tcp`, `modbus-rtu`, `http`,
+`mqtt`, `eebus`, `ocpp`, `dry-contact`). When several apps support the same model, the
+user chooses between them by connection type. Declare them on the package
+(`connectionTypes`); a vendor or model that connects differently declares its own list.
+Models can also carry `unsupportedFeatures`, `verification`, `customerNote` and
+`gridOperatorControlInterfaces` (§14a).
+
+`enyo release` and `enyo draft-release` check the list with the SDK's
+`validatePackageCompatibility()` and abort on errors, such as an unknown connection type
+or a feature listed in both `features` and `unsupportedFeatures`. Warnings are printed
+and do not block. Examples: no connection type declared anywhere, `cloud` without the
+`VendorCloudAccount` requirement, or a `deviceDetection` method without a matching
+connection type. The release prints a summary, e.g.
+`🔌 Compatibility: 1 vendor(s), 2 model(s) · connection types: modbus-tcp, http`. The
+whole list is part of the release fingerprint, so a model that gains a connection type
+is always a new release.
+
 ## Draft releases
 
 Try a build on one enyo Box before you release it to everyone. **Only internal
@@ -273,9 +294,11 @@ variant (`device-not-found`, `device-found-config`, `manual-setup`, `maintenance
 - **Additional-setup blocks** call your `registerAdditionalSetupHandler` with the
   fields you filled in, and route on the verdict exactly as the device does —
   anything that is not a declared outcome falls back to the reserved `failed` branch.
-- **Picker blocks** (`device-select`, `eebus-device-select`) render their list on step
-  entry, filtered by `detectedAt` / `deviceTypes`, and call your
-  `registerDeviceSelectHandler` / `registerEebusDeviceSelectHandler` with what was
+- **Picker blocks** (`device-select`, `eebus-device-select`, `zigbee-pairing`,
+  `appliance-select`) render their list on step entry, filtered by `detectedAt` /
+  `deviceTypes` / `manufacturerNames` and `modelIds` / `applianceTypes`, and call your
+  `registerDeviceSelectHandler` / `registerEebusDeviceSelectHandler` /
+  `registerZigbeePairingHandler` / `registerApplianceSelectHandler` with what was
   picked. The appliance ids you answer with bind the run, which is what fills
   `applianceId` for the dynamic and setup requests that follow. The host's rules are
   the simulator's: exactly one match and `autoSelectSingleMatch` left on highlights that
@@ -283,6 +306,18 @@ variant (`device-not-found`, `device-found-config`, `manual-setup`, `maintenance
   `autoSelected: true`), and nothing your handler does re-routes the flow — a
   rejection, a timeout and an empty answer all take the positive branch with no
   appliance.
+- **`appliance-select`** (SDK ≥ 1.82) lists the appliances already on the simulated
+  site: a heat pump, a wallbox, a battery and a meter, all owned by other apps (so
+  `includeOwnAppliances` changes nothing). Your handler gets the picked appliance and
+  answers with the ids of the appliances it linked to it, e.g. a relay. The pick is
+  recorded as the block's input value. Without a handler the run still takes
+  `selected`, as on a device.
+- **Connection types** (SDK ≥ 1.82): when the package declares any, the library offers a
+  connection type to start runs with. The app gets it as `connectionType` on every
+  request of the run (dynamic, additional setup, validation and all pickers). A guide
+  that declares `connectionType` fixes it for its runs and is marked when it would not
+  be offered for the type you picked. A `start-variant` hand-off continues in the guide
+  for the run's connection type, else in one that covers every type.
 - **`offline-reconnect` runs** carry the appliance their guide names and no device, and
   both pickers are handed that `applianceId` — answer with the same id to re-bind the
   appliance rather than leaving the customer a duplicate.

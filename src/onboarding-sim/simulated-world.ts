@@ -24,8 +24,9 @@
 import type {EnyoOcppAvailableConnectionDetails} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-ocpp';
 import type {EnyoNetworkDevice} from '@enyo-energy/energy-app-sdk/dist/types/enyo-network-device';
 import {EnyoNetworkDeviceDetectedAtEnum} from '@enyo-energy/energy-app-sdk/dist/types/enyo-network-device.js';
-import type {EnyoOnboardingV2EebusPeer, EnyoZigbeeDevice} from '@enyo-energy/energy-app-sdk';
+import type {EnyoAppliance, EnyoOnboardingV2EebusPeer, EnyoZigbeeDevice} from '@enyo-energy/energy-app-sdk';
 import {
+    EnyoApplianceTypeEnum,
     EnyoEebusDeviceTypeEnum,
     EnyoZigbeeDeviceRoleEnum,
     EnyoZigbeeInterviewStateEnum,
@@ -269,3 +270,48 @@ export const simulatedZigbeeDevicesFor = (manufacturerNames?: string[], modelIds
     SIMULATED_ZIGBEE_DEVICES.filter(
         device => matchesFilter(device.manufacturerName, manufacturerNames) && matchesFilter(device.modelId, modelIds)
     );
+
+/**
+ * The appliances that already exist on the simulated site — what an
+ * `appliance-select` block (SDK ≥ 1.82) lists.
+ *
+ * All of them belong to *other* energy apps: the usual pick is a heat pump or
+ * a wallbox some other app integrates, which a dry-contact app then links its
+ * relay to. A battery and a meter are there so an `applianceTypes` filter has
+ * something to leave out. The simulated app itself owns no appliance on the
+ * site, so `includeOwnAppliances` changes nothing here.
+ */
+export const SIMULATED_SITE_APPLIANCES: EnyoAppliance[] = [
+    {
+        id: 'sim-heatpump',
+        name: [{language: 'de', name: 'Wärmepumpe'}, {language: 'en', name: 'Heat pump'}],
+        type: EnyoApplianceTypeEnum.Heatpump,
+        networkDeviceIds: [],
+    },
+    {
+        id: 'sim-wallbox',
+        name: [{language: 'de', name: 'Wallbox Garage'}, {language: 'en', name: 'Garage wallbox'}],
+        type: EnyoApplianceTypeEnum.Charger,
+        networkDeviceIds: [],
+    },
+    {
+        id: 'sim-battery',
+        name: [{language: 'de', name: 'Batteriespeicher'}, {language: 'en', name: 'Home battery'}],
+        type: EnyoApplianceTypeEnum.Storage,
+        networkDeviceIds: [],
+    },
+    {
+        id: 'sim-grid-meter',
+        name: [{language: 'de', name: 'Netzzähler'}, {language: 'en', name: 'Grid meter'}],
+        type: EnyoApplianceTypeEnum.Meter,
+        networkDeviceIds: [],
+    },
+];
+
+/**
+ * The appliances an `appliance-select` block offers, after its `applianceTypes`
+ * filter. An omitted filter offers every appliance; an empty one offers none
+ * (the guide validator rejects it, but the list stays honest about it).
+ */
+export const simulatedAppliancesFor = (applianceTypes?: EnyoApplianceTypeEnum[]): EnyoAppliance[] =>
+    applianceTypes ? SIMULATED_SITE_APPLIANCES.filter(appliance => applianceTypes.includes(appliance.type)) : SIMULATED_SITE_APPLIANCES;

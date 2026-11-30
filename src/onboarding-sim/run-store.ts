@@ -17,6 +17,7 @@ import {
     ENYO_ONBOARDING_V2_SETUP_FAILED_OUTCOME,
     ENYO_ONBOARDING_V2_SETUP_MAX_DURATION_MS,
     EnyoConsentGrantorEnum,
+    EnyoOnboardingV2ApplianceSelectOutcome,
     EnyoOnboardingV2BlockType,
     EnyoOnboardingV2ConsentOutcome,
     EnyoOnboardingV2DeviceSelectOutcome,
@@ -31,9 +32,12 @@ import {
     validateOnboardingV2SetupProgress,
 } from '@enyo-energy/energy-app-sdk';
 import type {
+    EnergyAppPackageConnectionTypeEnum,
+    EnyoAppliance,
     EnyoConsentState,
     EnyoOnboardingTranslatedContent,
     EnyoOnboardingV2AdditionalSetupBlock,
+    EnyoOnboardingV2ApplianceSelectBlock,
     EnyoOnboardingV2DeviceSelectBlock,
     EnyoOnboardingV2EebusDeviceSelectBlock,
     EnyoOnboardingV2EebusPeer,
@@ -63,6 +67,8 @@ import {buildRenderModel, type RenderModel} from './render-model.js';
 import {
     SIMULATED_NETWORK_DEVICE,
     simulatedDevicesFor,
+    SIMULATED_SITE_APPLIANCES,
+    simulatedAppliancesFor,
     simulatedEebusPeersFor,
     simulatedOcppUrl,
     simulatedZigbeeDevicesFor,
@@ -109,6 +115,15 @@ export interface RunContext {
     eebusSki?: string;
     /** The IEEE addresses a Zigbee pairing confirmed. */
     zigbeeIeeeAddresses?: string[];
+    /** The existing appliance an `appliance-select` block picked last. */
+    pickedApplianceId?: string;
+    /**
+     * The connection type the user chose for this run (SDK ≥ 1.82), passed to
+     * the app as `connectionType` on every request. On a device the user picks
+     * it from the options `findCompatibleAppOptions()` builds; a guide that
+     * declares one is only offered for runs with that type.
+     */
+    connectionType?: EnergyAppPackageConnectionTypeEnum;
     /**
      * The appliance the run is bound to — named by the guide on the two
      * appliance-bound variants, and otherwise produced by a picker's handler.
@@ -178,11 +193,11 @@ export interface SetupProgressView {
 }
 
 /** Which of the pickers a resolution belongs to. */
-export type PickKind = 'device-select' | 'eebus-device-select' | 'zigbee-pairing';
+export type PickKind = 'device-select' | 'eebus-device-select' | 'zigbee-pairing' | 'appliance-select';
 
 /** One entry on a picker screen, in the shape the browser renders it. */
 export interface PickCandidate {
-    /** What the browser sends back: a network device id, or a peer's SKI. */
+    /** What the browser sends back: a network device id, a peer's SKI, an IEEE address or an appliance id. */
     key: string;
     title: string;
     subtitle?: string;
@@ -194,7 +209,7 @@ export interface PickCandidate {
 export interface PickResolution {
     blockId: string;
     kind: PickKind;
-    /** The device id, SKI or (first) IEEE address the run is now bound to. */
+    /** The device id, SKI, (first) IEEE address or picked appliance id. */
     key: string;
     /** Every confirmed entry — more than one only on a Zigbee pairing with `maxDevices` above 1. */
     keys: string[];
@@ -283,6 +298,8 @@ export interface GuideSummary {
     applianceId?: string;
     vendorId?: string;
     modelIds?: string[];
+    /** The connection type the guide is limited to; absent = every type. */
+    connectionType?: EnergyAppPackageConnectionTypeEnum;
     stepCount: number;
     validation?: GuideValidation;
 }
@@ -376,20 +393,30 @@ export const defaultContextFor = (
 type PickerBlock =
     | EnyoOnboardingV2DeviceSelectBlock
     | EnyoOnboardingV2EebusDeviceSelectBlock
-    | EnyoOnboardingV2ZigbeePairingBlock;
+    | EnyoOnboardingV2ZigbeePairingBlock
+    | EnyoOnboardingV2ApplianceSelectBlock;
 
 /** Whether a block is one of the pickers — the blocks that own their step. */
 const isPickerBlock = (block: {type: EnyoOnboardingV2BlockType}): block is PickerBlock =>
     block.type === EnyoOnboardingV2BlockType.DeviceSelect ||
     block.type === EnyoOnboardingV2BlockType.EebusDeviceSelect ||
-    block.type === EnyoOnboardingV2BlockType.ZigbeePairing;
+    block.type === EnyoOnboardingV2BlockType.ZigbeePairing ||
+    block.type === EnyoOnboardingV2BlockType.ApplianceSelect;
 
 const pickKindOf = (block: {type: EnyoOnboardingV2BlockType}): PickKind =>
     block.type === EnyoOnboardingV2BlockType.DeviceSelect
         ? 'device-select'
         : block.type === EnyoOnboardingV2BlockType.ZigbeePairing
           ? 'zigbee-pairing'
-          : 'eebus-device-select';
+          : block.type === EnyoOnboardingV2BlockType.ApplianceSelect
+            ? 'appliance-select'
+            : 'eebus-device-select';
+
+/** An appliance's display name: German first, as the enyo app shows it. */
+const applianceTitle = (appliance: EnyoAppliance): string =>
+    appliance.customName ??
+    (appliance.name.find(entry => entry.language === 'de') ?? appliance.name[0])?.name ??
+    appliance.id;
 
 /** How many entries a picker confirms at once. */
 const maxDevicesOf = (block: PickerBlock): number =>
@@ -432,6 +459,7 @@ const summarize = (
     applianceId: guide.applianceId,
     vendorId: guide.vendorId,
     modelIds: guide.modelIds,
+    connectionType: guide.connectionType,
     stepCount: guide.steps.length,
     validation,
 });
@@ -499,10 +527,25 @@ export class RunStore {
             throw new Error(`No guide at index ${guideIndex}`);
         }
 
+        // The host offers a guide limited to one connection type only for runs
+        // where the user chose that type, so such a guide fixes it.
+        const connectionType = guide.connectionType ?? context?.connectionType;
+        if (guide.connectionType && context?.connectionType && context.connectionType !== guide.connectionType) {
+            throw new Error(
+                `Guide ${guide.name ?? guideIndex} covers connection type '${guide.connectionType}' only — ` +
+                `the host never offers it for a '${context.connectionType}' run`
+            );
+        }
+
         const run: SimRun = {
             id: randomUUID(),
             guideIndex,
-            context: {...defaultContextFor(guide.startVariant, guide), ...context, variant: guide.startVariant},
+            context: {
+                ...defaultContextFor(guide.startVariant, guide),
+                ...context,
+                variant: guide.startVariant,
+                ...(connectionType ? {connectionType} : {}),
+            },
             answers: {},
             inputs: {},
             dynamic: {},
@@ -513,7 +556,7 @@ export class RunStore {
             subscriptions: [],
             events: [],
         };
-        this.record(run, `Run started — ${guide.startVariant}`);
+        this.record(run, `Run started — ${guide.startVariant}` + (connectionType ? ` · connection type ${connectionType}` : ''));
         this.runs.set(run.id, run);
         return run;
     }
@@ -805,6 +848,7 @@ export class RunStore {
                     value,
                     networkDeviceId: run.context.networkDeviceId,
                     applianceId: run.context.applianceId,
+                    connectionType: run.context.connectionType,
                     timeoutMs: INPUT_VALIDATION_TIMEOUT_MS,
                 }),
                 INPUT_VALIDATION_TIMEOUT_MS
@@ -977,6 +1021,7 @@ export class RunStore {
                         values,
                         networkDeviceId: run.context.networkDeviceId,
                         applianceId: run.context.applianceId,
+                        connectionType: run.context.connectionType,
                         consents,
                         timeoutMs,
                     }),
@@ -1102,6 +1147,7 @@ export class RunStore {
                         stepName: step.name,
                         networkDeviceId: run.context.networkDeviceId,
                         applianceId: run.context.applianceId,
+                        connectionType: run.context.connectionType,
                         timeoutMs: DYNAMIC_TIMEOUT_MS,
                     }),
                     DYNAMIC_TIMEOUT_MS
@@ -1152,7 +1198,8 @@ export class RunStore {
      *
      * The list is discovery's, not the block's: a `device-select` sees what the
      * scan turned up, an `eebus-device-select` sees what announced itself over
-     * SHIP, and a `zigbee-pairing` sees what joined the network it opened. The
+     * SHIP, a `zigbee-pairing` sees what joined the network it opened, and an
+     * `appliance-select` sees the appliances already on the site. The
      * filter only narrows it, which is why a filter that matches nothing leaves
      * an empty screen rather than the unfiltered list.
      */
@@ -1163,6 +1210,14 @@ export class RunStore {
                 title: device.hostname,
                 subtitle: device.ipAddress,
                 badges: device.detectedAt ?? [],
+            }));
+        }
+        if (block.type === EnyoOnboardingV2BlockType.ApplianceSelect) {
+            return simulatedAppliancesFor(block.applianceTypes).map(appliance => ({
+                key: appliance.id,
+                title: applianceTitle(appliance),
+                subtitle: appliance.id,
+                badges: [appliance.type],
             }));
         }
         if (block.type === EnyoOnboardingV2BlockType.ZigbeePairing) {
@@ -1304,12 +1359,14 @@ export class RunStore {
             blockId: block.id,
             stepName: step.name,
             applianceId: run.context.applianceId,
+            connectionType: run.context.connectionType,
             timeoutMs: PICK_TIMEOUT_MS,
             autoSelected: autoSelected || undefined,
         };
         const deviceHandler = this.app.mock.state.deviceSelectHandler;
         const eebusHandler = this.app.mock.state.eebusDeviceSelectHandler;
         const zigbeeHandler = this.app.mock.state.zigbeePairingHandler;
+        const applianceHandler = this.app.mock.state.applianceSelectHandler;
         // Bound to its own handler here so the requests — a network device with
         // an address, a peer with a SKI, joined Zigbee devices — stay apart,
         // which is the reason the SDK keeps them apart in the first place.
@@ -1320,6 +1377,10 @@ export class RunStore {
                     ...common,
                     devices: simulatedDevicesFor(block.detectedAt).filter(device => keys.includes(device.id)),
                 }));
+        } else if (block.type === EnyoOnboardingV2BlockType.ApplianceSelect) {
+            const appliance = SIMULATED_SITE_APPLIANCES.find(entry => entry.id === keys[0]);
+            ask = applianceHandler && appliance && (() =>
+                applianceHandler({...common, appliance: structuredClone(appliance)}));
         } else if (block.type === EnyoOnboardingV2BlockType.ZigbeePairing) {
             ask = zigbeeHandler && (() =>
                 zigbeeHandler({
@@ -1339,8 +1400,11 @@ export class RunStore {
                 applianceIds: [],
                 source: 'no-handler',
                 note:
-                    `The app registered no ${kind} handler, so the pick binds the run but creates ` +
-                    'no appliance — the flow is unaffected.',
+                    kind === 'appliance-select'
+                        ? 'The app registered no appliance-select handler, so the pick is recorded as the ' +
+                          "block's input value but links nothing — the flow is unaffected."
+                        : `The app registered no ${kind} handler, so the pick binds the run but creates ` +
+                          'no appliance — the flow is unaffected.',
             };
         } else {
             try {
@@ -1386,6 +1450,11 @@ export class RunStore {
             run.context.deviceName = device?.hostname;
         } else if (kind === 'zigbee-pairing') {
             run.context.zigbeeIeeeAddresses = keys;
+        } else if (kind === 'appliance-select') {
+            // Recorded as the block's input value, as the host does: later
+            // steps read the pick under the block's id.
+            run.context.pickedApplianceId = keys[0];
+            run.inputs[block.id] = keys[0];
         } else {
             run.context.eebusSki = keys[0];
         }
@@ -1410,7 +1479,9 @@ export class RunStore {
                 ? EnyoOnboardingV2DeviceSelectOutcome.Selected
                 : kind === 'zigbee-pairing'
                   ? EnyoOnboardingV2ZigbeePairOutcome.Paired
-                  : EnyoOnboardingV2EebusPairOutcome.Paired;
+                  : kind === 'appliance-select'
+                    ? EnyoOnboardingV2ApplianceSelectOutcome.Selected
+                    : EnyoOnboardingV2EebusPairOutcome.Paired;
         const outcome = block.outcomes.find(candidateOutcome => candidateOutcome.value === positive);
         if (!outcome) {
             // An authoring gap the validator warns about: the pick succeeded and
@@ -1426,6 +1497,22 @@ export class RunStore {
             positive
         );
         return resolution;
+    }
+
+    /**
+     * The guide a `start-variant` exit continues in: one for that variant that
+     * the host would offer for the run's connection type — a guide limited to
+     * the same type first, then one for every type. -1 when there is none.
+     */
+    private handoffGuideIndex(
+        variant: EnyoOnboardingV2StartVariant,
+        connectionType: EnergyAppPackageConnectionTypeEnum | undefined
+    ): number {
+        const guides = this.app.guides;
+        const exact = connectionType
+            ? guides.findIndex(guide => guide.startVariant === variant && guide.connectionType === connectionType)
+            : -1;
+        return exact >= 0 ? exact : guides.findIndex(guide => guide.startVariant === variant && !guide.connectionType);
     }
 
     /** The peer behind a SKI, as the host knew it at pairing time. */
@@ -1514,7 +1601,7 @@ export class RunStore {
             terminal: walk.terminal,
             // The static guide never hands off to a runtime guide.
             handoffGuideIndex: handoffVariant && run.guideIndex !== PACKAGE_GUIDE_INDEX
-                ? this.app.guides.findIndex(candidate => candidate.startVariant === handoffVariant)
+                ? this.handoffGuideIndex(handoffVariant, run.context.connectionType)
                 : undefined,
             visited: walk.visited,
             stepsRemaining: step ? stepsToTerminal(guide, step.name) : 0,

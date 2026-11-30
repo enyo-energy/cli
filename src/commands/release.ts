@@ -28,6 +28,7 @@ import {
     validateSubscriptionPlansDeclaration
 } from '../utils/subscription-plans.js';
 import {describeConsents, validateConsentsDeclaration} from '../utils/consents.js';
+import {describeCompatibility, validateCompatibilityDeclaration} from '../utils/compatibility.js';
 import {hashDirectoryContents, hashReleaseDefinition} from '../utils/fingerprint.js';
 import {DEFAULT_REGISTRY_URL, FILE_NAMES} from '../constants/defaults.js';
 import type {
@@ -209,6 +210,7 @@ export const preparePackageFiles = async (
     validateOnboardingGuideDeclaration(config);
     validateSubscriptionPlansDeclaration(config);
     validateConsentsDeclaration(config);
+    validateCompatibilityDeclaration(config);
 
     const packageRoot = configFile ? path.dirname(path.resolve(configFile)) : process.cwd();
     const firmware = await prepareFirmwareFiles(config, packageRoot);
@@ -258,6 +260,14 @@ export const preparePackageFiles = async (
     const consents = describeConsents(config);
     if (consents) {
         console.log(`🔏 ${consents}`);
+    }
+
+    // The compatibility list and its connection types ride in the spread config
+    // too: a model gaining a connection type or an unsupported feature is a new
+    // release, never a duplicate.
+    const compatibility = describeCompatibility(config);
+    if (compatibility) {
+        console.log(`🔌 Compatibility: ${compatibility}`);
     }
 
     return {firmware, files};
