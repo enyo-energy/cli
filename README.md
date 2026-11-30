@@ -141,15 +141,35 @@ user chooses between them by connection type. Declare them on the package
 Models can also carry `unsupportedFeatures`, `verification`, `customerNote` and
 `gridOperatorControlInterfaces` (§14a).
 
+Since SDK 1.84 each entry is an `EnergyAppPackageConnectionOption` instead of a bare
+type: `type`, optionally `recommended: true` (at most one per list; recommended options
+are offered first), and what this connection adds on top of the model —
+`requirements`, `limitations` and `unsupportedFeatures`:
+
+```ts
+connectionTypes: [
+    {type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true},
+    {
+        type: EnergyAppPackageConnectionTypeEnum.Cloud,
+        requirements: [EnergyAppModelRequirementEnum.VendorCloudAccount],
+        limitations: [EnergyAppModelLimitationEnum.DelayedReadings],
+    },
+],
+```
+
+A package still using the old form (`connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp]`)
+no longer compiles against SDK 1.84, and `enyo release` rejects it.
+
 `enyo release` and `enyo draft-release` check the list with the SDK's
-`validatePackageCompatibility()` and abort on errors, such as an unknown connection type
+`validatePackageCompatibility()` and abort on errors, such as an unknown connection type,
+a bare type instead of an option object, more than one `recommended` option in a list,
 or a feature listed in both `features` and `unsupportedFeatures`. Warnings are printed
 and do not block. Examples: no connection type declared anywhere, `cloud` without the
 `VendorCloudAccount` requirement, or a `deviceDetection` method without a matching
 connection type. The release prints a summary, e.g.
 `🔌 Compatibility: 1 vendor(s), 2 model(s) · connection types: modbus-tcp, http`. The
 whole list is part of the release fingerprint, so a model that gains a connection type
-is always a new release.
+(or whose recommendation moves) is always a new release.
 
 ## Draft releases
 

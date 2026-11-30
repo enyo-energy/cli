@@ -39,6 +39,7 @@ import type {EnergyAppInterval, IntervalDuration} from '@enyo-energy/energy-app-
 import type {EnergyAppStorage} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-storage';
 import type {EnergyAppOnboardingV2} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-onboarding-v2';
 import type {EnergyAppOcpp} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-ocpp';
+import type {EnergyAppAppliance} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-appliance';
 import type {EnergyAppNetworkDevice} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-network-device';
 import type {EnyoNetworkDeviceAccessStatus} from '@enyo-energy/energy-app-sdk/dist/types/enyo-network-device';
 import type {EnergyAppEebus} from '@enyo-energy/energy-app-sdk/dist/packages/eebus/energy-app-eebus';
@@ -257,6 +258,23 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         },
         stopInterval: (intervalId: string) => {
             record('useInterval().stopInterval', [intervalId]);
+        },
+    });
+
+    /**
+     * Appliances: the app owns none on the simulated site. Single-object lookups
+     * answer `null` rather than the generic `[]`, which is truthy and would send
+     * an app down its "found it" path — e.g. `getDryContactLink()` (SDK ≥ 1.84),
+     * whose result an SG Ready app reads as `link?.appliance`.
+     */
+    const appliancesStub = emptyPackage<EnergyAppAppliance>('useAppliances()', {
+        getById: async (id: string) => {
+            record('useAppliances().getById', [id], null);
+            return null;
+        },
+        getDryContactLink: async (dryContactApplianceId: string) => {
+            record('useAppliances().getDryContactLink', [dryContactApplianceId], null);
+            return null;
         },
     });
 
@@ -652,7 +670,10 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
             record('useNetworkDevices', []);
             return networkDeviceStub;
         },
-        useAppliances: packageAccessor('useAppliances'),
+        useAppliances: () => {
+            record('useAppliances', []);
+            return appliancesStub;
+        },
         useDataBus: packageAccessor('useDataBus'),
         useOcpp: () => {
             record('useOcpp', []);

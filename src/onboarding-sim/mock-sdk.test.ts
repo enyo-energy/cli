@@ -13,6 +13,15 @@ describe('createMockSdk', () => {
         assert.ok(state.calls.some(call => call.method === 'useNetworkDevices().getNetworkDevices'));
     });
 
+    it('answers single-appliance lookups with null — the app owns no appliance', async () => {
+        const {instance, state} = createMockSdk();
+
+        assert.equal(await instance.useAppliances().getById('sim-heatpump'), null);
+        assert.equal(await instance.useAppliances().getDryContactLink('shelly-ch-0'), null);
+        assert.deepEqual(await instance.useAppliances().listDryContactLinks(), []);
+        assert.ok(state.calls.some(call => call.method === 'useAppliances().getDryContactLink'));
+    });
+
     it('hands out OCPP connection details in both flavours', async () => {
         const {instance} = createMockSdk();
         const details = await instance.useOcpp().getAvailableConnectionDetails();

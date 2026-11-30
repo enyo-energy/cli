@@ -1,5 +1,6 @@
 import {getEffectiveConnectionTypes, validatePackageCompatibility} from '@enyo-energy/energy-app-sdk';
 import type {
+    EnergyAppPackageConnectionOption,
     EnergyAppPackageConnectionTypeEnum,
     EnergyAppPackageDefinition,
     PackageCompatibilitySource,
@@ -10,6 +11,9 @@ import {CLIError} from './error-handler.js';
 /**
  * The vendors and models a package declares (`EnergyAppPackageDefinition.compatibility`),
  * together with the connection types (SDK ≥ 1.82) they are reached through.
+ * Since SDK 1.84 each entry of `connectionTypes` is an
+ * `EnergyAppPackageConnectionOption` (`{type, recommended?, requirements?,
+ * limitations?, unsupportedFeatures?}`) instead of a bare type.
  *
  * enyo publishes this list as the answer to "does this app work with my
  * device?" — in the Store, in onboarding, and to sales. Two packages for the
@@ -55,22 +59,24 @@ export const validateCompatibilityDeclaration = (
 /**
  * Every connection type the package declares anywhere — on the package, a
  * vendor or a model — in first-seen order. What the user can choose between
- * when enyo offers the app (once per type).
+ * when enyo offers the app (once per connection option).
+ *
+ * Reads the `type` of each `EnergyAppPackageConnectionOption`. Entries that are
+ * not objects (a bare type string as before SDK 1.84) are skipped, the same way
+ * `getEffectiveConnectionTypes()` skips them; the validator reports them.
  *
  * @param config - The package definition, or just its compatibility and connection types.
  */
 export const declaredConnectionTypes = (
     config: Pick<EnergyAppPackageDefinition, 'compatibility'> & Partial<Pick<EnergyAppPackageDefinition, 'connectionTypes'>>
 ): EnergyAppPackageConnectionTypeEnum[] => {
-    const seen = new Set<EnergyAppPackageConnectionTypeEnum>(config.connectionTypes ?? []);
+    const seen = new Set<EnergyAppPackageConnectionTypeEnum>();
+    const add = (options: EnergyAppPackageConnectionOption[]) => options.forEach(option => seen.add(option.type));
+    add(getEffectiveConnectionTypes(config));
     for (const vendor of config.compatibility ?? []) {
-        for (const type of getEffectiveConnectionTypes(config, vendor)) {
-            seen.add(type);
-        }
+        add(getEffectiveConnectionTypes(config, vendor));
         for (const model of vendor.models ?? []) {
-            for (const type of getEffectiveConnectionTypes(config, vendor, model)) {
-                seen.add(type);
-            }
+            add(getEffectiveConnectionTypes(config, vendor, model));
         }
     }
     return [...seen];

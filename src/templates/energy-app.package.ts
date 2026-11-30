@@ -12,15 +12,23 @@ export default defineEnergyAppPackage({
         }
     },
     // The devices this app works with, shown in the enyo Store, onboarding and to
-    // sales. `connectionTypes` (SDK ≥ 1.82) says how the app reaches them: when
-    // several apps support the same model, the user chooses by connection type.
-    // A vendor or model that connects differently declares its own list.
+    // sales. `connectionTypes` says how the app reaches them, one option per way
+    // (SDK ≥ 1.84: `{type, recommended?, requirements?, limitations?, unsupportedFeatures?}`).
+    // When several apps support the same model, or one app connects in several
+    // ways, the user chooses; `recommended: true` (at most one per list) puts an
+    // option first. A vendor or model that connects differently declares its own list.
     // `enyo release` validates the list and aborts on errors.
     // Needs EnergyAppPackageCategory, EnergyAppPackageConnectionTypeEnum,
-    // EnergyAppModelFeatureEnum and EnergyAppModelVerificationEnum imported from the SDK.
+    // EnergyAppModelFeatureEnum, EnergyAppModelRequirementEnum and
+    // EnergyAppModelVerificationEnum imported from the SDK.
     //
     // categories: [EnergyAppPackageCategory.HeatPump],
-    // connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp],
+    // connectionTypes: [
+    //     {type: EnergyAppPackageConnectionTypeEnum.ModbusTcp, recommended: true},
+    //     {type: EnergyAppPackageConnectionTypeEnum.Cloud,
+    //      requirements: [EnergyAppModelRequirementEnum.VendorCloudAccount],
+    //      unsupportedFeatures: [EnergyAppModelFeatureEnum.HeatpumpDhwBoost]},
+    // ],
     // compatibility: [{vendorName: 'Example', models: [
     //     {
     //         modelName: 'Example HP 3',
@@ -30,7 +38,7 @@ export default defineEnergyAppPackage({
     //     },
     //     // This series has no Modbus interface: the app uses its local HTTP API
     //     {modelName: 'Example HP 4', features: [EnergyAppModelFeatureEnum.HeatpumpSgReady],
-    //      connectionTypes: [EnergyAppPackageConnectionTypeEnum.Http]},
+    //      connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.Http}]},
     // ]}],
     //
     // Optional: a static manual setup guide for pre-app onboarding. Manual setup
