@@ -160,16 +160,53 @@ connectionTypes: [
 A package still using the old form (`connectionTypes: [EnergyAppPackageConnectionTypeEnum.ModbusTcp]`)
 no longer compiles against SDK 1.84, and `enyo release` rejects it.
 
+SDK 1.85 and 1.86 add comparison data for the Store, comparisons and sales. All of it is
+optional:
+
+- `readingIntervalSeconds` — how often fresh values arrive, on the model or per connection
+  option (the option's wins; a vendor cloud is usually slower than Modbus TCP). Declare it
+  whenever `DelayedReadings` is.
+- `readableTemperatures` (`EnergyAppModelTemperatureEnum`: `outdoor`, `flow`, `return`,
+  `room`, `domestic-hot-water`, `buffer-tank`).
+- `featureNotes` / `requirementNotes` — a short qualifier per feature or requirement, one
+  entry per language (e.g. `bis 60 °C`, `ISG web`); up to 60 characters, anything longer
+  belongs in `customerNote`. Connection options can carry their own `requirementNotes`.
+- `systemType` for inverters and batteries (`pv-inverter`, `hybrid-inverter`, `all-in-one`,
+  `ac-retrofit-battery`, `plug-in-battery`).
+- `featuresRequiringAccessory` (SDK 1.86) — features that only work with an extra accessory
+  or controller; they show as "partially" supported. Every entry must also be in
+  `features`. It replaces the model-wide `FeatureRequiresAccessory` limitation, which is
+  now deprecated.
+
+```ts
+{
+    modelName: 'Example HP 3',
+    features: [EnergyAppModelFeatureEnum.HeatpumpSgReady, EnergyAppModelFeatureEnum.HeatpumpPowerModulation],
+    featuresRequiringAccessory: [EnergyAppModelFeatureEnum.HeatpumpPowerModulation],
+    featureNotes: {
+        [EnergyAppModelFeatureEnum.HeatpumpPowerModulation]: [
+            {language: 'de', value: 'mit WPM-Regler'},
+            {language: 'en', value: 'with WPM controller'},
+        ],
+    },
+    readableTemperatures: [EnergyAppModelTemperatureEnum.Flow, EnergyAppModelTemperatureEnum.Return],
+    readingIntervalSeconds: 10,
+}
+```
+
 `enyo release` and `enyo draft-release` check the list with the SDK's
 `validatePackageCompatibility()` and abort on errors, such as an unknown connection type,
 a bare type instead of an option object, more than one `recommended` option in a list,
-or a feature listed in both `features` and `unsupportedFeatures`. Warnings are printed
-and do not block. Examples: no connection type declared anywhere, `cloud` without the
-`VendorCloudAccount` requirement, or a `deviceDetection` method without a matching
-connection type. The release prints a summary, e.g.
+a feature listed in both `features` and `unsupportedFeatures`, a
+`featuresRequiringAccessory` entry missing from `features`, or a `readingIntervalSeconds`
+that is not a positive number. Warnings are printed and do not block. Examples: no
+connection type declared anywhere, `cloud` without the `VendorCloudAccount` requirement,
+a `deviceDetection` method without a matching connection type, `DelayedReadings` without
+a `readingIntervalSeconds`, a note longer than 60 characters, or the deprecated
+`FeatureRequiresAccessory` limitation. The release prints a summary, e.g.
 `🔌 Compatibility: 1 vendor(s), 2 model(s) · connection types: modbus-tcp, http`. The
 whole list is part of the release fingerprint, so a model that gains a connection type
-(or whose recommendation moves) is always a new release.
+(or whose recommendation, reading interval or notes change) is always a new release.
 
 ## Draft releases
 

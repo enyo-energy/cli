@@ -2,7 +2,9 @@ import {test, describe, mock, afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {
     EnergyAppModelFeatureEnum,
+    EnergyAppModelLimitationEnum,
     EnergyAppModelRequirementEnum,
+    EnergyAppModelTemperatureEnum,
     EnergyAppPackageCategory,
     EnergyAppPackageCompatibilityStatus,
     EnergyAppPackageConnectionTypeEnum
@@ -288,5 +290,80 @@ describe('SDK 1.82+ compatibility fields in the release', () => {
         const before = heatpumpDefinition();
         const after = heatpumpDefinition({connectionTypes: [{type: EnergyAppPackageConnectionTypeEnum.ModbusTcp}]});
         assert.notEqual(hashOf(before), hashOf(after));
+    });
+});
+
+describe('SDK 1.85+ comparison data', () => {
+    const hashOf = (definition: EnergyAppPackageDefinition) =>
+        hashReleaseDefinition(buildCreateReleasePayload(definition, undefined, 'production', []));
+    const warningsOf = (log: ReturnType<typeof silenceConsole>['log']) =>
+        log.mock.calls.map(call => String(call.arguments[0])).filter(line => line.startsWith('⚠️'));
+
+    /** HP 3 with every comparison field declared, cleanly. */
+    const withComparisonData = (): EnergyAppPackageDefinition => {
+        const definition = heatpumpDefinition();
+        Object.assign(definition.compatibility[0].models[0], {
+            features: [EnergyAppModelFeatureEnum.HeatpumpSgReady, EnergyAppModelFeatureEnum.HeatpumpPowerModulation],
+            featuresRequiringAccessory: [EnergyAppModelFeatureEnum.HeatpumpPowerModulation],
+            featureNotes: {
+                [EnergyAppModelFeatureEnum.HeatpumpPowerModulation]: [
+                    {language: 'de', value: 'mit WPM-Regler'},
+                    {language: 'en', value: 'with WPM controller'}
+                ]
+            },
+            readableTemperatures: [EnergyAppModelTemperatureEnum.Flow, EnergyAppModelTemperatureEnum.Return],
+            readingIntervalSeconds: 10
+        });
+        return definition;
+    };
+
+    test('passes a model that declares them cleanly', () => {
+        const {log} = silenceConsole();
+        assert.doesNotThrow(() => validateCompatibilityDeclaration(withComparisonData()));
+        assert.deepEqual(warningsOf(log), []);
+    });
+
+    test('aborts on an accessory feature the model does not declare', () => {
+        silenceConsole();
+        const definition = withComparisonData();
+        definition.compatibility[0].models[0].featuresRequiringAccessory = [EnergyAppModelFeatureEnum.HeatpumpCooling];
+        assert.throws(() => validateCompatibilityDeclaration(definition), CLIError);
+    });
+
+    test('aborts on a reading interval that is not a positive number', () => {
+        silenceConsole();
+        const definition = withComparisonData();
+        definition.compatibility[0].models[0].readingIntervalSeconds = 0;
+        assert.throws(() => validateCompatibilityDeclaration(definition), CLIError);
+    });
+
+    test('warns on delayed readings without a reading interval, and on the deprecated accessory limitation', () => {
+        const {log} = silenceConsole();
+        const definition = withComparisonData();
+        delete definition.compatibility[0].models[0].readingIntervalSeconds;
+        definition.compatibility[0].models[0].limitations = [
+            EnergyAppModelLimitationEnum.DelayedReadings,
+            EnergyAppModelLimitationEnum.FeatureRequiresAccessory
+        ];
+        assert.doesNotThrow(() => validateCompatibilityDeclaration(definition));
+        const warnings = warningsOf(log);
+        assert.ok(warnings.some(line => line.includes('readingIntervalSeconds')));
+        assert.ok(warnings.some(line => line.includes('deprecated')));
+    });
+
+    test('travel in the create-release payload and change the fingerprint', () => {
+        const before = withComparisonData();
+        const payload = buildCreateReleasePayload(before, undefined, 'production', []);
+        assert.deepEqual(payload.compatibility, before.compatibility);
+
+        const slower = withComparisonData();
+        slower.compatibility[0].models[0].readingIntervalSeconds = 300;
+        assert.notEqual(hashOf(before), hashOf(slower));
+
+        const renamedNote = withComparisonData();
+        renamedNote.compatibility[0].models[0].featureNotes = {
+            [EnergyAppModelFeatureEnum.HeatpumpPowerModulation]: [{language: 'de', value: 'mit Zubehör'}]
+        };
+        assert.notEqual(hashOf(before), hashOf(renamedNote));
     });
 });

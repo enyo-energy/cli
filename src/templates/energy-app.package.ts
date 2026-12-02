@@ -17,10 +17,16 @@ export default defineEnergyAppPackage({
     // When several apps support the same model, or one app connects in several
     // ways, the user chooses; `recommended: true` (at most one per list) puts an
     // option first. A vendor or model that connects differently declares its own list.
+    // Models also carry comparison data for the Store and sales (SDK ≥ 1.85):
+    // `readingIntervalSeconds` (also per connection option), `readableTemperatures`,
+    // short `featureNotes` / `requirementNotes` per feature or requirement, and
+    // `systemType` for inverters and batteries. Features that only work with an
+    // extra accessory go in `featuresRequiringAccessory` (SDK ≥ 1.86; replaces the
+    // `FeatureRequiresAccessory` limitation) — name the accessory in `featureNotes`.
     // `enyo release` validates the list and aborts on errors.
     // Needs EnergyAppPackageCategory, EnergyAppPackageConnectionTypeEnum,
-    // EnergyAppModelFeatureEnum, EnergyAppModelRequirementEnum and
-    // EnergyAppModelVerificationEnum imported from the SDK.
+    // EnergyAppModelFeatureEnum, EnergyAppModelRequirementEnum,
+    // EnergyAppModelTemperatureEnum and EnergyAppModelVerificationEnum imported from the SDK.
     //
     // categories: [EnergyAppPackageCategory.HeatPump],
     // connectionTypes: [
@@ -35,6 +41,10 @@ export default defineEnergyAppPackage({
     //         features: [EnergyAppModelFeatureEnum.HeatpumpSgReady, EnergyAppModelFeatureEnum.HeatpumpDhwBoost],
     //         unsupportedFeatures: [EnergyAppModelFeatureEnum.HeatpumpTemperatureSetpoint], // checked: does not work
     //         verification: EnergyAppModelVerificationEnum.Lab,
+    //         readingIntervalSeconds: 10,
+    //         readableTemperatures: [EnergyAppModelTemperatureEnum.Flow, EnergyAppModelTemperatureEnum.Return],
+    //         featureNotes: {[EnergyAppModelFeatureEnum.HeatpumpDhwBoost]: [
+    //             {language: 'de', value: 'bis 60 °C'}, {language: 'en', value: 'up to 60 °C'}]},
     //     },
     //     // This series has no Modbus interface: the app uses its local HTTP API
     //     {modelName: 'Example HP 4', features: [EnergyAppModelFeatureEnum.HeatpumpSgReady],

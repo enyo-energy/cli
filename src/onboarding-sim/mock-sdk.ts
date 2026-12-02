@@ -40,6 +40,8 @@ import type {EnergyAppStorage} from '@enyo-energy/energy-app-sdk/dist/packages/e
 import type {EnergyAppOnboardingV2} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-onboarding-v2';
 import type {EnergyAppOcpp} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-ocpp';
 import type {EnergyAppAppliance} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-appliance';
+import type {EnergyAppGridBottleneck} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-grid-bottleneck';
+import type {EnyoGridBottleneckFilter} from '@enyo-energy/energy-app-sdk/dist/types/enyo-grid-bottleneck';
 import type {EnergyAppNetworkDevice} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-network-device';
 import type {EnyoNetworkDeviceAccessStatus} from '@enyo-energy/energy-app-sdk/dist/types/enyo-network-device';
 import type {EnergyAppEebus} from '@enyo-energy/energy-app-sdk/dist/packages/eebus/energy-app-eebus';
@@ -275,6 +277,23 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         getDryContactLink: async (dryContactApplianceId: string) => {
             record('useAppliances().getDryContactLink', [dryContactApplianceId], null);
             return null;
+        },
+    });
+
+    /**
+     * Grid bottlenecks (SDK ≥ 1.85): the simulated grid is not congested, so
+     * the list is empty and no change ever fires. `onGridBottleneckChanged` is
+     * synchronous and hands back the unsubscribe function — the generic promise
+     * fallback would make an app's `unsubscribe()` call throw.
+     */
+    const gridBottleneckStub = emptyPackage<EnergyAppGridBottleneck>('useGridBottlenecks()', {
+        getGridBottlenecks: async (filter?: EnyoGridBottleneckFilter) => {
+            record('useGridBottlenecks().getGridBottlenecks', filter === undefined ? [] : [filter], []);
+            return [];
+        },
+        onGridBottleneckChanged: listener => {
+            record('useGridBottlenecks().onGridBottleneckChanged', [listener]);
+            return () => record('useGridBottlenecks().unsubscribe', []);
         },
     });
 
@@ -746,6 +765,10 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         useRoomTemperatures: packageAccessor('useRoomTemperatures'),
         useVacations: packageAccessor('useVacations'),
         useTimeseriesStore: packageAccessor('useTimeseriesStore'),
+        useGridBottlenecks: () => {
+            record('useGridBottlenecks', []);
+            return gridBottleneckStub;
+        },
     };
 
     return {instance, state, options: config, setConsent};

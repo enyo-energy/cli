@@ -22,6 +22,17 @@ describe('createMockSdk', () => {
         assert.ok(state.calls.some(call => call.method === 'useAppliances().getDryContactLink'));
     });
 
+    it('reports an uncongested grid and hands back a working unsubscribe', async () => {
+        const {instance, state} = createMockSdk();
+        const bottlenecks = instance.useGridBottlenecks();
+
+        assert.deepEqual(await bottlenecks.getGridBottlenecks(), []);
+        const unsubscribe = bottlenecks.onGridBottleneckChanged(() => undefined);
+        assert.equal(typeof unsubscribe, 'function');
+        unsubscribe();
+        assert.ok(state.calls.some(call => call.method === 'useGridBottlenecks().unsubscribe'));
+    });
+
     it('hands out OCPP connection details in both flavours', async () => {
         const {instance} = createMockSdk();
         const details = await instance.useOcpp().getAvailableConnectionDetails();
