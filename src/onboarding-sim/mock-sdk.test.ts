@@ -33,6 +33,14 @@ describe('createMockSdk', () => {
         assert.ok(state.calls.some(call => call.method === 'useGridBottlenecks().unsubscribe'));
     });
 
+    it('accepts forecast accuracy on both the new and the deprecated API', () => {
+        const {instance, state} = createMockSdk();
+        assert.doesNotThrow(() => instance.useDiagnostics().publishForecastAccuracy({mode: 'daily-summary', scores: []} as never));
+        assert.doesNotThrow(() => instance.useForecastAccuracy().publishDayScores([]));
+        assert.ok(state.calls.some(call => call.method === 'useDiagnostics().publishForecastAccuracy'));
+        assert.ok(state.calls.some(call => call.method === 'useForecastAccuracy().publishDayScores'));
+    });
+
     it('hands out OCPP connection details in both flavours', async () => {
         const {instance} = createMockSdk();
         const details = await instance.useOcpp().getAvailableConnectionDetails();

@@ -1,3 +1,5 @@
+import {describeFetchError} from './fetch-retry.js';
+
 export class CLIError extends Error {
     constructor(
         message: string,
@@ -11,7 +13,9 @@ export class CLIError extends Error {
 
 export const handleError = (error: unknown, context: string): never => {
     if (error instanceof Error) {
-        console.error(`❌ Error ${context}:`, error.message);
+        // The cause chain, not just the message: Node's fetch says only "fetch
+        // failed" and keeps ECONNRESET and the like in `cause`.
+        console.error(`❌ Error ${context}:`, describeFetchError(error));
     } else {
         console.error(`❌ Unknown error ${context}:`, error);
     }

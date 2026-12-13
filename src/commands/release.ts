@@ -7,6 +7,7 @@ import {readEnyoPackageConfig, findPackageConfigs, readAndValidatePackageConfig}
 import {CLIError, handleError} from '../utils/error-handler.js';
 import {collectReleaseNotes} from '../utils/release-notes.js';
 import {getContentTypeFromFile} from '../utils/mime.js';
+import {fetchWithRetry} from '../utils/fetch-retry.js';
 import {
     DEFAULT_FIRMWARE_MODE,
     buildBundleTarArgs,
@@ -29,6 +30,7 @@ import {
 } from '../utils/subscription-plans.js';
 import {describeConsents, validateConsentsDeclaration} from '../utils/consents.js';
 import {describeCompatibility, validateCompatibilityDeclaration} from '../utils/compatibility.js';
+import {describeVisuals, validateVisualsDeclaration} from '../utils/visuals.js';
 import {hashDirectoryContents, hashReleaseDefinition} from '../utils/fingerprint.js';
 import {DEFAULT_REGISTRY_URL, FILE_NAMES} from '../constants/defaults.js';
 import type {
@@ -211,6 +213,7 @@ export const preparePackageFiles = async (
     validateSubscriptionPlansDeclaration(config);
     validateConsentsDeclaration(config);
     validateCompatibilityDeclaration(config);
+    validateVisualsDeclaration(config);
 
     const packageRoot = configFile ? path.dirname(path.resolve(configFile)) : process.cwd();
     const firmware = await prepareFirmwareFiles(config, packageRoot);
@@ -268,6 +271,14 @@ export const preparePackageFiles = async (
     const compatibility = describeCompatibility(config);
     if (compatibility) {
         console.log(`🔌 Compatibility: ${compatibility}`);
+    }
+
+    // Scene visuals and model images name public files, which are uploaded
+    // above; the declarations ride in the spread config, so a new rendering or
+    // a moved anchor is a new release.
+    const visuals = describeVisuals(config);
+    if (visuals) {
+        console.log(`🏠 Device visuals: ${visuals}`);
     }
 
     return {firmware, files};
@@ -633,14 +644,18 @@ const finishRelease = async (
     registry: string,
     releasedVersion: number
 ): Promise<void> => {
-    const response = await fetch(`${registry}/api/package-registry/finish-release`, {
+    // Retried: by this point the bundle is uploaded, and a single dropped
+    // connection would leave the release created but never published. The
+    // registry only sets the status and re-announces the update, so a second
+    // call after a lost response is harmless.
+    const response = await fetchWithRetry(`${registry}/api/package-registry/finish-release`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`,
         },
         body: JSON.stringify({releaseId})
-    });
+    }, {label: 'finish-release'});
 
     if (response.status === 201) {
         console.log('✅ Release finished successfully.');

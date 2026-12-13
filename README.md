@@ -208,6 +208,49 @@ a `readingIntervalSeconds`, a note longer than 60 characters, or the deprecated
 whole list is part of the release fingerprint, so a model that gains a connection type
 (or whose recommendation, reading interval or notes change) is always a new release.
 
+### Device visuals (`sceneVisuals`, `modelImage`) (SDK ≥ 1.95, preview)
+
+Two optional ways to show your customers their own device instead of a generic one,
+both still marked experimental in the SDK:
+
+- `sceneVisuals` on the package — renderings for the enyo house scene, one per
+  appliance type (`Heatpump`, `Storage`, `Inverter`, `Charger`), optionally limited to
+  vendors and models from `compatibility` via `match`, with a `default` and an optional
+  `winter` image, an `anchor` and `renderKit: 'enyo-scene-v1'`. An appliance can also
+  name one at runtime in `metadata.sceneVisualName`.
+- `modelImage` on a compatibility model — a front view for onboarding and the Store
+  (`{file, renderKit: 'enyo-model-v1'}`).
+
+```ts
+files: [
+    definePublicFile({name: 'acme-hp', path: './assets/scene/acme-hp.webp'}),
+    definePublicFile({name: 'acme-hp3-front', path: './assets/models/acme-hp3-front.webp'}),
+],
+compatibility: [{vendorName: 'Acme', models: [{
+    modelName: 'HP 3',
+    features: [EnergyAppModelFeatureEnum.HeatpumpSgReady],
+    modelImage: {file: 'acme-hp3-front', renderKit: 'enyo-model-v1'},
+}]}],
+sceneVisuals: [{
+    name: 'acme-hp',
+    applianceType: EnyoApplianceTypeEnum.Heatpump,
+    match: [{vendorName: 'Acme'}],
+    images: {default: 'acme-hp'},
+    anchor: {x: 107, y: 270},
+    renderKit: 'enyo-scene-v1',
+}],
+```
+
+Every image is a public file from `files`, uploaded on release like any other.
+`enyo release` and `enyo draft-release` check the declarations with the SDK's
+`validatePackageSceneVisuals()` and `validatePackageModelImages()` and abort on errors:
+a file not declared in `files` or not WebP, an unknown render kit, a scene visual for a
+type without a spot in the scene, a duplicate or non-kebab-case name, a `match` naming
+a vendor or model missing from `compatibility` or matched twice, or a negative anchor.
+The CLI does not measure the image files yet (size, transparency, anchor inside the
+image), because the render kits are not final. Both declarations are part of the
+release fingerprint, so a new rendering or a moved anchor is always a new release.
+
 ## Draft releases
 
 Try a build on one enyo Box before you release it to everyone. **Only internal

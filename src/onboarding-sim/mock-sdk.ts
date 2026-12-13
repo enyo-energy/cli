@@ -738,6 +738,8 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
             return false;
         },
         useDiagnostics: packageAccessor('useDiagnostics'),
+        // Deprecated in SDK 1.95 in favour of useDiagnostics(); both only publish, so an empty package fits.
+        useForecastAccuracy: packageAccessor('useForecastAccuracy'),
         useLearningPhase: packageAccessor('useLearningPhase'),
         useWifi: packageAccessor('useWifi'),
         useUdp: packageAccessor('useUdp'),

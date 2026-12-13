@@ -23,6 +23,9 @@ export default defineEnergyAppPackage({
     // `systemType` for inverters and batteries. Features that only work with an
     // extra accessory go in `featuresRequiringAccessory` (SDK ≥ 1.86; replaces the
     // `FeatureRequiresAccessory` limitation) — name the accessory in `featureNotes`.
+    // A model can carry a front-view `modelImage: {file, renderKit: 'enyo-model-v1'}`
+    // (SDK ≥ 1.95, preview), and the package `sceneVisuals` for the enyo house
+    // scene; both name WebP files from `files`.
     // `enyo release` validates the list and aborts on errors.
     // Needs EnergyAppPackageCategory, EnergyAppPackageConnectionTypeEnum,
     // EnergyAppModelFeatureEnum, EnergyAppModelRequirementEnum,
