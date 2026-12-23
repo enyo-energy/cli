@@ -33,6 +33,8 @@ import {describeCompatibility, validateCompatibilityDeclaration} from '../utils/
 import {describeVisuals, validateVisualsDeclaration} from '../utils/visuals.js';
 import {hashDirectoryContents, hashReleaseDefinition} from '../utils/fingerprint.js';
 import {DEFAULT_REGISTRY_URL, FILE_NAMES} from '../constants/defaults.js';
+import {buildReleaseManifest, isSigningBundle, loadSigner, Signer, signerFromBundle, signReleaseManifest} from '../utils/code-signing.js';
+import {resolveSigningKey, signingKeyDirectory} from '../utils/signing-keys.js';
 import type {
     CommandOptions,
     LatestReleaseFingerprint,
@@ -52,6 +54,9 @@ export const releaseCommand = async (options: CommandOptions): Promise<void> => 
 
         const registryUrl = options.registry || DEFAULT_REGISTRY_URL;
         const channel = options.channel || 'production';
+        // Before anything else: an expired or mismatched certificate must stop
+        // the run before the registry is touched.
+        const signer = resolveReleaseSigner(options, registryUrl);
 
         const configs = await collectConfigs(options.file);
 
@@ -93,7 +98,7 @@ export const releaseCommand = async (options: CommandOptions): Promise<void> => 
             if (releasable.length > 1) {
                 console.log(`\n🚀 Processing release ${i + 1}/${releasable.length}: ${release.configFile}`);
             }
-            await publishRelease(release, options.apiKey, registryUrl, channel, releaseNote, options.force === true);
+            await publishRelease(release, options.apiKey, registryUrl, channel, releaseNote, options.force === true, signer);
         }
 
         if (releasable.length > 1) {
@@ -115,6 +120,76 @@ export const releaseCommand = async (options: CommandOptions): Promise<void> => 
         }
         handleError(error, 'creating release');
     }
+};
+
+/**
+ * The org key this run signs with, or none. Signing is optional for now: with
+ * no key the release goes out unsigned, and the CLI says so once.
+ *
+ * @throws {CLIError} If a configured key cannot sign (see {@link loadSigner}).
+ */
+export const resolveReleaseSigner = (
+    options: CommandOptions,
+    registryUrl: string,
+    env: NodeJS.ProcessEnv = process.env
+): Signer | undefined => {
+    const bundle = signingBundle(options, env);
+    if (bundle) {
+        const signer = signerFromBundle(bundle.pem, bundle.source);
+        console.log(
+            `🔏 Signing as developer org ${signer.orgId} with ${bundle.source} (certificate valid until ${signer.certificate.validTo})`
+        );
+        return signer;
+    }
+    const files = resolveSigningKey({
+        sign: options.sign,
+        signingKey: options.signingKey,
+        directory: signingKeyDirectory(registryUrl)
+    });
+    if (!files) {
+        console.log('⚠️ This release is unsigned. Signing will become mandatory; set up a key with `enyo keys create`.');
+        return undefined;
+    }
+    const signer = loadSigner(files);
+    console.log(
+        `🔏 Signing as developer org ${signer.orgId} with ${files.keyPath} (certificate valid until ${signer.certificate.validTo})`
+    );
+    return signer;
+};
+
+/**
+ * A signing bundle (key + certificate + chain in one PEM, see `enyo keys
+ * export`): the content of `ENYO_SIGNING_KEY` (CI secret), or a
+ * `--signing-key` / `ENYO_SIGNING_KEY` file that holds its certificates too.
+ */
+const signingBundle = (options: CommandOptions, env: NodeJS.ProcessEnv): {pem: string; source: string} | undefined => {
+    if (options.sign === false) {
+        return undefined;
+    }
+    if (!options.signingKey && env.ENYO_SIGNING_KEY && isSigningBundle(env.ENYO_SIGNING_KEY)) {
+        return {pem: env.ENYO_SIGNING_KEY, source: 'ENYO_SIGNING_KEY'};
+    }
+    const file = options.signingKey ?? env.ENYO_SIGNING_KEY;
+    if (file && fs.existsSync(file)) {
+        const pem = fs.readFileSync(file, 'utf8');
+        if (pem.includes('-----BEGIN CERTIFICATE-----')) {
+            return {pem, source: file};
+        }
+    }
+    return undefined;
+};
+
+/** The release signature JWS over the manifest of the exact bundle file that is uploaded. */
+export const signRelease = async (
+    bundlePath: string,
+    packageName: string,
+    versionNumber: number,
+    channel: string,
+    signer: Signer
+): Promise<string> => {
+    const manifest = await buildReleaseManifest({bundlePath, packageName, orgId: signer.orgId, versionNumber, channel});
+    console.log(`🔏 Signed manifest: ${Object.keys(manifest.files).length} file(s), bundle sha256 ${manifest.bundleSha256.substring(0, 12)}…`);
+    return signReleaseManifest(manifest, signer);
 };
 
 /** The package configs this run releases, read and validated. */
@@ -364,12 +439,13 @@ const publishRelease = async (
     registryUrl: string,
     channel: 'production' | 'staging',
     releaseNote: ReleaseNote[] | undefined,
-    force: boolean
+    force: boolean,
+    signer: Signer | undefined
 ): Promise<void> => {
     const bundlePath = buildBundle(release.firmware);
 
     console.log(`🚀 Creating release on ${registryUrl} using SDK Version ${release.config.sdkVersion}`);
-    await createRelease(bundlePath, release, apiKey, registryUrl, channel, releaseNote, force);
+    await createRelease(bundlePath, release, apiKey, registryUrl, channel, releaseNote, force, signer);
 };
 
 /** Tar the build output into the bundle file and answer its path. */
@@ -466,7 +542,8 @@ const createRelease = async (
     registry: string,
     channel: 'production' | 'staging',
     releaseNote: ReleaseNote[] | undefined,
-    force: boolean
+    force: boolean,
+    signer: Signer | undefined
 ): Promise<void> => {
     const {config, firmware, files, uploadLogo} = release;
 
@@ -505,6 +582,11 @@ const createRelease = async (
 
     const data = await response.json() as ReleaseResponse;
     const releasedVersion = data.versionNumber;
+    // The version number is part of what is signed, so this waits for the
+    // registry's answer; the bundle file is the one uploaded below.
+    const signature = signer
+        ? await signRelease(bundlePath, data.packageName ?? release.packageName, releasedVersion, channel, signer)
+        : undefined;
 
     // Firmware first: a failure here must abort before the version is
     // published. A package version pointing at a half-uploaded registry is
@@ -532,19 +614,8 @@ const createRelease = async (
         }
     }
 
-    await uploadBundle(bundlePath, apiKey, registry, data.uploadUrl, data.releaseId, releasedVersion);
-};
-
-const uploadBundle = async (
-    bundlePath: string,
-    apiKey: string,
-    registry: string,
-    uploadUrl: string,
-    releaseId: string,
-    releasedVersion: number
-): Promise<void> => {
-    await putBundle(bundlePath, uploadUrl);
-    await finishRelease(releaseId, apiKey, registry, releasedVersion);
+    await putBundle(bundlePath, data.uploadUrl);
+    await finishRelease(data.releaseId, apiKey, registry, releasedVersion, signature);
 };
 
 /** PUT the bundle to the signed upload URL the registry handed out. */
@@ -642,7 +713,8 @@ const finishRelease = async (
     releaseId: string,
     apiKey: string,
     registry: string,
-    releasedVersion: number
+    releasedVersion: number,
+    signature: string | undefined
 ): Promise<void> => {
     // Retried: by this point the bundle is uploaded, and a single dropped
     // connection would leave the release created but never published. The
@@ -654,12 +726,12 @@ const finishRelease = async (
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({releaseId})
+        body: JSON.stringify({releaseId, ...(signature ? {signature} : {})})
     }, {label: 'finish-release'});
 
     if (response.status === 201) {
         console.log('✅ Release finished successfully.');
-        console.log(`🏷️ Released version: ${releasedVersion}`);
+        console.log(`🏷️ Released version: ${releasedVersion}${signature ? ' (signed)' : ''}`);
     } else {
         const errorText = await response.text();
         console.error(`❌ Error finishing release: ${response.status}`);

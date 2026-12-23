@@ -25,7 +25,9 @@ export const registryRequest = async <T>(
         throw new CLIError(`${context} failed: ${response.status}${message ? ` — ${message}` : ''}`);
     }
 
-    return await response.json() as T;
+    // A 204 (e.g. a revoke) has no body to parse.
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
 };
 
 /** The `message` of a NestJS error body, or the raw text when it is not one. */

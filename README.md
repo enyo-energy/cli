@@ -51,6 +51,8 @@ when promoting the same build to another channel.
 | `--channel <channel>` | `production` (default) or `staging` |
 | `--release-notes <file>` | JSON file with `{"de": "…", "en": "…"}`, skipping the prompt |
 | `--force` | Publish even when nothing changed |
+| `--signing-key <path>` | Sign with this org key (see [Signing releases](#signing-releases)) |
+| `--no-sign` | Release unsigned even when a signing key is configured |
 | `-f, --file <file>` | Release one specific config instead of every `*.package.ts` |
 
 With several `*.package.ts` files, an unchanged one is skipped and the others are still
@@ -250,6 +252,88 @@ a vendor or model missing from `compatibility` or matched twice, or a negative a
 The CLI does not measure the image files yet (size, transparency, anchor inside the
 image), because the render kits are not final. Both declarations are part of the
 release fingerprint, so a new rendering or a moved anchor is always a new release.
+
+## Signing releases
+
+The enyo Box verifies who built an app: each release can carry a signature by your
+developer org's own key, certified by enyo. **Signing is optional for now and will
+become mandatory**; until then an unsigned release goes out as before, and the CLI
+prints one line saying so.
+
+### 1. Create a key
+
+```bash
+enyo keys create --name laptop-anna --api-key <API KEY>
+```
+
+The CLI generates a P-256 key on your machine and sends enyo only a certificate
+request signed by that key. The key never leaves your machine; back it up yourself.
+It is written to `~/.enyo/signing/<registry host>/<name>.key.pem` (file `0600`,
+directory `0700`), or to `--key <path>`. The command prints the key's fingerprint
+(RFC 7638 thumbprint).
+
+- **First key of your org:** enyo confirms it out of band. An operator contacts your
+  org and compares the fingerprint, so keep it at hand.
+- **Further keys:** when a certified key of your org is already on this machine, it
+  co-signs the request automatically and no extra check is needed.
+
+### 2. Fetch the certificate
+
+```bash
+enyo keys list --api-key <API KEY>
+```
+
+Shows your org's keys and open requests. For every issued request whose key is on
+this machine, it stores `<name>.cert.pem` and `<name>.chain.pem` next to the key.
+`enyo keys fetch --api-key <API KEY>` stores them without the overview;
+`enyo keys fetch <requestId> … [--key <path>]` for one request.
+
+### 3. Release
+
+`enyo release` signs automatically. It uses, in this order:
+
+1. `--signing-key <path>`;
+2. the environment variable `ENYO_SIGNING_KEY` (a path);
+3. the single key with a valid certificate in `~/.enyo/signing/<registry host>/`. With
+   several, name one with `--signing-key`.
+
+The certificate and chain are the `.cert.pem` / `.chain.pem` files next to the key, or
+`ENYO_SIGNING_CERT` / `ENYO_SIGNING_CHAIN` (paths).
+
+#### In CI (e.g. GitHub Actions): one secret
+
+Create a key just for CI (`enyo keys create --name ci …`, then `enyo keys fetch …`) and
+export it as one PEM with key, certificate and chain into a secret:
+
+```bash
+enyo keys export ci | gh secret set ENYO_SIGNING_KEY
+rm ~/.enyo/signing/<registry host>/ci.*        # the secret is the only copy now
+```
+
+`ENYO_SIGNING_KEY` may hold that PEM itself, so the workflow needs no files:
+
+```yaml
+- run: enyo release --api-key "${{ secrets.ENYO_API_KEY }}"
+  env:
+    ENYO_SIGNING_KEY: ${{ secrets.ENYO_SIGNING_KEY }}
+```
+
+`--signing-key <file>` also takes such an exported file.
+
+The CLI refuses to sign with an expired certificate or with one that belongs to a
+different key. `--no-sign` releases unsigned.
+
+What is signed is a manifest of the release: package, org, version number, channel,
+the SHA-256 of the uploaded bundle and the SHA-256 of every file in it. The Box checks
+it on download and before every start.
+
+### Revoke a key
+
+```bash
+enyo keys revoke <keyId> --reason "laptop lost" --api-key <API KEY>
+```
+
+Only releases signed with that key are affected.
 
 ## Draft releases
 

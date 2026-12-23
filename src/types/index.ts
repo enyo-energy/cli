@@ -34,6 +34,8 @@ export interface DevPackageInstallResponse {
 export interface ReleaseResponse {
     uploadUrl: string;
     releaseId: string;
+    /** The package's name in the registry (org prefix + the config's name): what a release signature carries. */
+    packageName?: string;
     logoUploadUrl?: string;
     /**
      * One entry per declared firmware file, echoing back what still has to be
@@ -174,6 +176,10 @@ export interface CommandOptions {
     releaseNotes?: string;
     /** Publish even when nothing changed since the channel's latest release. */
     force?: boolean;
+    /** `release`: `false` from `--no-sign`. */
+    sign?: boolean;
+    /** `release`: path of the org key to sign with. */
+    signingKey?: string;
 }
 
 /**

@@ -42,6 +42,7 @@ import type {EnergyAppOcpp} from '@enyo-energy/energy-app-sdk/dist/packages/ener
 import type {EnergyAppAppliance} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-appliance';
 import type {EnergyAppGridBottleneck} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-grid-bottleneck';
 import type {EnyoGridBottleneckFilter} from '@enyo-energy/energy-app-sdk/dist/types/enyo-grid-bottleneck';
+import type {EnergyAppIdentity, EnyoAppToken, EnyoAppTokenOptions} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-identity';
 import type {EnergyAppNetworkDevice} from '@enyo-energy/energy-app-sdk/dist/packages/energy-app-network-device';
 import type {EnyoNetworkDeviceAccessStatus} from '@enyo-energy/energy-app-sdk/dist/types/enyo-network-device';
 import type {EnergyAppEebus} from '@enyo-energy/energy-app-sdk/dist/packages/eebus/energy-app-eebus';
@@ -277,6 +278,22 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         getDryContactLink: async (dryContactApplianceId: string) => {
             record('useAppliances().getDryContactLink', [dryContactApplianceId], null);
             return null;
+        },
+    });
+
+    /**
+     * App identity (SDK ≥ 1.98): the simulated Box is not enrolled with enyo,
+     * so it hands out an unsigned placeholder token valid for 14 days. Vendor
+     * APIs that verify the signature will reject it — that is intended.
+     */
+    const appIdentityStub = emptyPackage<EnergyAppIdentity>('useAppIdentity()', {
+        getToken: async (options?: EnyoAppTokenOptions) => {
+            const token: EnyoAppToken = {
+                token: 'simulated-app-token',
+                expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+            };
+            record('useAppIdentity().getToken', options === undefined ? [] : [options], token);
+            return token;
         },
     });
 
@@ -770,6 +787,10 @@ export const createMockSdk = (options: Partial<MockSdkOptions> = {}): MockSdk =>
         useGridBottlenecks: () => {
             record('useGridBottlenecks', []);
             return gridBottleneckStub;
+        },
+        useAppIdentity: () => {
+            record('useAppIdentity', []);
+            return appIdentityStub;
         },
     };
 

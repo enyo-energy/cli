@@ -21,6 +21,8 @@ import {simulatorDeleteCommand, simulatorListCommand, simulatorPullCommand, simu
 import {draftReleaseCommand} from './commands/draft-release.js';
 import {logsCommand} from './commands/logs.js';
 import {debugLogCommand} from './commands/debug-log.js';
+import {keysCreateCommand, keysExportCommand, keysFetchCommand, keysListCommand, keysRevokeCommand} from './commands/keys.js';
+import type {KeysCommandOptions} from './types/code-signing.js';
 
 const cliDir = path.dirname(fileURLToPath(import.meta.url));
 const packageJsonPath = [
@@ -93,6 +95,8 @@ program.command('release')
     .option('--channel <channel>', 'Package channel (production or staging)', 'production')
     .option('--release-notes <file>', 'Path to a JSON file with release notes, e.g. {"de":"…","en":"…"} (skips the interactive prompt)')
     .option('--force', 'Publish even when nothing changed since the last release on this channel')
+    .option('--signing-key <path>', 'Org signing key to sign the release with (else ENYO_SIGNING_KEY, else the single certified key from `enyo keys`)')
+    .option('--no-sign', 'Release unsigned even when a signing key is configured')
     .action(async (options: CommandOptions) => {
         try {
             await releaseCommand(options);
@@ -277,7 +281,7 @@ program.command('secret')
 const simulator = program.command('simulator')
     .description('Manage your developer org\'s device simulators in the enyo simulation runtime');
 
-const runSimulatorCommand = async (action: () => Promise<void>, context: string): Promise<void> => {
+const runCommand = async (action: () => Promise<void>, context: string): Promise<void> => {
     try {
         await action();
     } catch (error) {
@@ -297,7 +301,7 @@ simulator.command('push')
     .option('--developer-org-id <developerOrgId>', 'Refuse to act unless the API key belongs to this developer org')
     .option('-f, --file <file>', 'Specific manifest to push (if not set, pushes every *.simulator.ts / *.simulator.json)')
     .action((options: SimulatorCommandOptions) =>
-        runSimulatorCommand(() => simulatorPushCommand(options), 'pushing device simulators'));
+        runCommand(() => simulatorPushCommand(options), 'pushing device simulators'));
 
 simulator.command('list')
     .description('List your developer org\'s device simulators')
@@ -305,7 +309,7 @@ simulator.command('list')
     .option('--simulation-runtime <url>', 'enyo Simulation Runtime URL', DEFAULT_SIMULATION_RUNTIME_URL)
     .option('--developer-org-id <developerOrgId>', 'Refuse to act unless the API key belongs to this developer org')
     .action((options: SimulatorCommandOptions) =>
-        runSimulatorCommand(() => simulatorListCommand(options), 'listing device simulators'));
+        runCommand(() => simulatorListCommand(options), 'listing device simulators'));
 
 simulator.command('pull <name>')
     .description('Download the stored script of a device simulator')
@@ -315,7 +319,7 @@ simulator.command('pull <name>')
     .option('--out <file>', 'Where to write the script (defaults to its stored file name)')
     .option('--force', 'Overwrite an existing file')
     .action((name: string, options: SimulatorCommandOptions & {out?: string}) =>
-        runSimulatorCommand(() => simulatorPullCommand(name, options), 'pulling a device simulator'));
+        runCommand(() => simulatorPullCommand(name, options), 'pulling a device simulator'));
 
 simulator.command('delete <name>')
     .description('Delete a device simulator of your developer org')
@@ -323,7 +327,48 @@ simulator.command('delete <name>')
     .option('--simulation-runtime <url>', 'enyo Simulation Runtime URL', DEFAULT_SIMULATION_RUNTIME_URL)
     .option('--developer-org-id <developerOrgId>', 'Refuse to act unless the API key belongs to this developer org')
     .action((name: string, options: SimulatorCommandOptions) =>
-        runSimulatorCommand(() => simulatorDeleteCommand(name, options), 'deleting a device simulator'));
+        runCommand(() => simulatorDeleteCommand(name, options), 'deleting a device simulator'));
+
+const keys = program.command('keys')
+    .description('Manage your developer org\'s release signing keys (signing is optional for now and will become mandatory)');
+
+keys.command('create')
+    .description('Generate a signing key locally and ask enyo to certify it')
+    .requiredOption('--name <label>', 'A label for the key, e.g. "ci" or "laptop-anna"')
+    .requiredOption('--api-key <apiKey>', 'Your Developer Org API Key')
+    .option('--key <path>', 'Where to write the key (default ~/.enyo/signing/<registry host>/<label>.key.pem)')
+    .option('--registry <registry>', 'enyo Package Registry URL', DEFAULT_REGISTRY_URL)
+    .action((options: KeysCommandOptions) =>
+        runCommand(() => keysCreateCommand(options), 'creating a signing key'));
+
+keys.command('list')
+    .description('List your org\'s keys and requests, and store issued certificates next to local keys')
+    .requiredOption('--api-key <apiKey>', 'Your Developer Org API Key')
+    .option('--registry <registry>', 'enyo Package Registry URL', DEFAULT_REGISTRY_URL)
+    .action((options: KeysCommandOptions) =>
+        runCommand(() => keysListCommand(options), 'listing signing keys'));
+
+keys.command('fetch [requestId]')
+    .description('Store issued certificates next to their keys (all of them, or the one of a request)')
+    .requiredOption('--api-key <apiKey>', 'Your Developer Org API Key')
+    .option('--key <path>', 'The key the certificate belongs to (default: found by fingerprint)')
+    .option('--registry <registry>', 'enyo Package Registry URL', DEFAULT_REGISTRY_URL)
+    .action((requestId: string | undefined, options: KeysCommandOptions) =>
+        runCommand(() => keysFetchCommand(requestId, options), 'fetching a certificate'));
+
+keys.command('export <name>')
+    .description('Print a local key with its certificate and chain as one PEM, for the CI secret ENYO_SIGNING_KEY')
+    .option('--registry <registry>', 'enyo Package Registry URL', DEFAULT_REGISTRY_URL)
+    .action((name: string, options: {registry?: string}) =>
+        runCommand(async () => keysExportCommand(name, options), 'exporting a signing key'));
+
+keys.command('revoke <id>')
+    .description('Revoke a certified signing key of your org')
+    .requiredOption('--reason <reason>', 'Why the key is revoked')
+    .requiredOption('--api-key <apiKey>', 'Your Developer Org API Key')
+    .option('--registry <registry>', 'enyo Package Registry URL', DEFAULT_REGISTRY_URL)
+    .action((id: string, options: KeysCommandOptions) =>
+        runCommand(() => keysRevokeCommand(id, options), 'revoking a signing key'));
 
 program.command('core-update')
     .description('Send a core update bundle to the enyo device')
